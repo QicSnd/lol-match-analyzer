@@ -1,4 +1,5 @@
 import argparse
+from api_key_manager import update_local_api_key
 import subprocess
 import sys
 from pathlib import Path
@@ -28,8 +29,11 @@ def main():
     parser.add_argument("--limit", type=int, default=1, help="Number of recent matches for teamfight_analyzer (default: 1)")
     parser.add_argument("--role", default="ALL", choices=["ALL", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"], help="Role filter for aggregator & heatmap")
     parser.add_argument("--champion", default="ALL", help="Champion filter for aggregator & heatmap (e.g., Jax, Olaf)")
+    parser.add_argument("--set-key", default="", help="Update RIOT_API_KEY in config.local.py before running")
     parser.add_argument("--skip-fetch", action="store_true", help="Skip online API fetch and run offline analysis on cached raw_json")
     args = parser.parse_args()
+    if args.set_key:
+        update_local_api_key(args.set_key)
 
     py = sys.executable
 

@@ -6,6 +6,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 from item_dict import ALL_ITEMS
+from api_key_manager import api_get_json
 
 try:
     import config_local as cfg
@@ -64,7 +65,12 @@ def get_map_zone(x: int | None, y: int | None) -> str:
     return f"Jungle({x},{y})"
 
 
-def get_cached_match(match_id: str) -> tuple[dict, dict]:
+def get_cached_match(match_id: str) -> tuple[dict | None, dict | None]:
+    remake_flag = RAW_DIR / f"{match_id}.remake"
+    if remake_flag.exists():
+        print(f"  [Skip Remake] {match_id} (cached remake marker)")
+        return None, None
+
     info_file = RAW_DIR / f"{match_id}_info.json"
     tl_file   = RAW_DIR / f"{match_id}_timeline.json"
 
@@ -75,6 +81,11 @@ def get_cached_match(match_id: str) -> tuple[dict, dict]:
     else:
         print(f"  [API Fetch] Downloading {match_id} to raw_json...")
         info_obj = api_get(f"{BASE_URL}/lol/match/v5/matches/{match_id}")
+        dur = info_obj.get("info", {}).get("gameDuration", 0)
+        if dur < 300:
+            print(f"  [Drop Remake] {match_id} ({dur}s < 300s) - skipped timeline & JSON save")
+            remake_flag.touch()
+            return None, None
         tl_obj   = api_get(f"{BASE_URL}/lol/match/v5/matches/{match_id}/timeline")
         info_file.write_text(json.dumps(info_obj, separators=(",", ":")), encoding="utf-8")
         tl_file.write_text(json.dumps(tl_obj, separators=(",", ":")), encoding="utf-8")
@@ -93,6 +104,8 @@ def main():
 
     for mid in match_ids:
         info, tl = get_cached_match(mid)
+        if info is None or tl is None or info.get("gameDuration", 0) < 300:
+            continue
         participants = info["participants"]
 
         me  = next((p for p in participants if p["puuid"] == puuid), participants[0])

@@ -19,3 +19,5 @@ A zero-dependency, cross-platform **Python** data pipeline built on Riot Games A
    python3 run_all.py --limit 1 --role TOP
 Bash
 python3 run_all.py --skip-fetch --limit 1 --role TOP
+4. Update an expired Riot Development API key directly from CLI:
+   `python3 run_all.py --set-key RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`

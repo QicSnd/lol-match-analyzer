@@ -65,6 +65,8 @@ def main():
             continue
 
         info = json.loads(f_info.read_text(encoding="utf-8-sig"))["info"]
+        if info.get("gameDuration", 0) < 300:
+            continue
         tl   = json.loads(f_tl.read_text(encoding="utf-8-sig"))["info"]
         participants = info["participants"]
 
