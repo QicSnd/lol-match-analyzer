@@ -1,4 +1,5 @@
 import argparse
+import importlib.util
 from api_key_manager import update_local_api_key
 import subprocess
 import sys
@@ -24,10 +25,18 @@ def run_step(cmd: list[str], step_name: str) -> bool:
     return True
 
 
+_cfg_path = BASE_DIR / "config.local.py"
+_default_role = "ALL"
+if _cfg_path.exists():
+    _spec = importlib.util.spec_from_file_location("config_local", _cfg_path)
+    _cfg = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_cfg)
+    _default_role = getattr(_cfg, "DEFAULT_ROLE", "ALL")
+
 def main():
     parser = argparse.ArgumentParser(description="One-Click End-to-End LoL Telemetry Pipeline Runner")
     parser.add_argument("--limit", type=int, default=1, help="Number of recent matches for teamfight_analyzer (default: 1)")
-    parser.add_argument("--role", default="ALL", choices=["ALL", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"], help="Role filter for aggregator & heatmap")
+    parser.add_argument("--role", default="TOP", choices=["ALL", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"], help="Role filter for aggregator & heatmap")
     parser.add_argument("--champion", default="ALL", help="Champion filter for aggregator & heatmap (e.g., Jax, Olaf)")
     parser.add_argument("--queue", default="SOLO", choices=["SOLO", "FLEX", "RANKED", "ALL"], help="Queue filter: SOLO(420), FLEX(440), RANKED(420+440), ALL (default: SOLO)")
     parser.add_argument("--set-key", default="", help="Update RIOT_API_KEY in config.local.py before running")
