@@ -1,0 +1,9 @@
+# Secret API keys
+config.local.ps1
+
+# Local ELT Data Lake & generated reports
+raw_json/
+reports/
+*.json
+*.md
+!README.md
