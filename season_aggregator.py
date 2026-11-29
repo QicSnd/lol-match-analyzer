@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from item_dict import LEGENDARY_ITEMS
+from report_storage import save_report
 
 BASE_DIR  = Path(__file__).resolve().parent
 RAW_DIR   = BASE_DIR / "raw_json"
@@ -29,13 +30,17 @@ def copy_to_clipboard(text: str) -> bool:
     return False
 
 
+ALLOWED_QUEUES = {"SOLO": {420}, "FLEX": {440}, "RANKED": {420, 440}, "ALL": None}
+
 def main():
     parser = argparse.ArgumentParser(description="Cross-match Season Aggregator & Win-Correlation Analyzer")
     parser.add_argument("--role", default="ALL", choices=["ALL", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"], help="Filter by teamPosition")
     parser.add_argument("--champion", default="ALL", help="Filter by champion name (e.g., Jax, Olaf, Gwen)")
+    parser.add_argument("--queue", default="SOLO", choices=["SOLO", "FLEX", "RANKED", "ALL"], help="Queue filter (default: SOLO)")
     args = parser.parse_args()
     role_filter  = args.role.upper()
     champ_filter = args.champion.strip().lower()
+    allowed_q = ALLOWED_QUEUES[args.queue]
 
     info_files = sorted(RAW_DIR.glob("*_info.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     records = []
@@ -48,6 +53,8 @@ def main():
 
         info = json.loads(f_info.read_text(encoding="utf-8-sig"))["info"]
         if info.get("gameDuration", 0) < 300:
+            continue
+        if allowed_q is not None and info.get("queueId") not in allowed_q:
             continue
         tl   = json.loads(f_tl.read_text(encoding="utf-8-sig"))["info"]
         participants = info["participants"]
@@ -208,8 +215,7 @@ def main():
 
     final_text = "\n".join(report)
     safe_champ = champ_label.replace(" ", "")
-    save_path  = OUT_DIR / f"season_summary_{role_filter}_{safe_champ}_{datetime.now().strftime('%Y%m%d_%H%M')}.md"
-    save_path.write_text(final_text, encoding="utf-8")
+    save_path  = save_report(BASE_DIR, f"season_summary_{role_filter}_{safe_champ}.md", final_text)
     copy_to_clipboard(final_text)
     print(f">>> Filtered (Role={role_filter}, Champion={champ_label}) report saved to: {save_path}")
 

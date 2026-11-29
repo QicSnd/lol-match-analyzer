@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+from report_storage import save_report
 from datetime import datetime
 from pathlib import Path
 
@@ -18,14 +19,18 @@ def map_to_svg(x: float, y: float, size: int = 800, pad: int = 45) -> tuple[floa
     return round(sx, 1), round(sy, 1)
 
 
+ALLOWED_QUEUES = {"SOLO": {420}, "FLEX": {440}, "RANKED": {420, 440}, "ALL": None}
+
 def main():
     parser = argparse.ArgumentParser(description="Summoner's Rift Spatial Death Heatmap Generator (Zero-Dependency SVG)")
     parser.add_argument("--role", default="ALL", choices=["ALL", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"], help="Filter by teamPosition")
     parser.add_argument("--champion", default="ALL", help="Filter by champion name (e.g., Jax, Olaf, Gwen)")
+    parser.add_argument("--queue", default="SOLO", choices=["SOLO", "FLEX", "RANKED", "ALL"], help="Queue filter (default: SOLO)")
     args = parser.parse_args()
 
     role_filter  = args.role.upper()
     champ_filter = args.champion.strip().lower()
+    allowed_q = ALLOWED_QUEUES[args.queue]
 
     info_files = sorted(RAW_DIR.glob("*_info.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     deaths = []
@@ -39,6 +44,8 @@ def main():
 
         info = json.loads(f_info.read_text(encoding="utf-8-sig"))["info"]
         if info.get("gameDuration", 0) < 300:
+            continue
+        if allowed_q is not None and info.get("queueId") not in allowed_q:
             continue
         tl   = json.loads(f_tl.read_text(encoding="utf-8-sig"))["info"]
         participants = info["participants"]
@@ -182,8 +189,7 @@ def main():
     ])
 
     safe_champ = args.champion.strip().replace(" ", "")
-    out_file = OUT_DIR / f"heatmap_{role_filter}_{safe_champ}_{datetime.now().strftime('%Y%m%d_%H%M')}.svg"
-    out_file.write_text("\n".join(svg), encoding="utf-8")
+    out_file = save_report(BASE_DIR, f"heatmap_{role_filter}_{safe_champ}.svg", "\n".join(svg))
     print(f">>> Spatial death heatmap saved to: {out_file}")
     print(f"    Phase Breakdown: Early(<10m)={early_cnt} | Mid(10-20m)={mid_cnt} | Late(>20m)={late_cnt}")
 

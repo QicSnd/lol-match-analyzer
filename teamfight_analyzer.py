@@ -4,6 +4,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from item_dict import LEGENDARY_ITEMS
+from report_storage import save_report
 
 BASE_DIR  = Path(__file__).resolve().parent
 RAW_DIR   = BASE_DIR / "raw_json"
@@ -46,12 +47,17 @@ def copy_to_clipboard(text: str) -> bool:
     return False
 
 
+ALLOWED_QUEUES = {"SOLO": {420}, "FLEX": {440}, "RANKED": {420, 440}, "ALL": None}
+
 def main():
     parser = argparse.ArgumentParser(description="Offline Teamfight, Objective & Item-Spike Analyzer")
     parser.add_argument("--limit", type=int, default=3, help="Number of most recent cached matches to analyze")
+    parser.add_argument("--queue", default="SOLO", choices=["SOLO", "FLEX", "RANKED", "ALL"], help="Queue filter (default: SOLO)")
     args = parser.parse_args()
 
-    info_files = sorted(RAW_DIR.glob("*_info.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:args.limit]
+    info_files = sorted(RAW_DIR.glob("*_info.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    allowed_q = ALLOWED_QUEUES[args.queue]
+    matched_count = 0
     if not info_files:
         print(f"No cached JSON files found in {RAW_DIR}. Run recap.py first.")
         return
@@ -67,6 +73,11 @@ def main():
         info = json.loads(f_info.read_text(encoding="utf-8-sig"))["info"]
         if info.get("gameDuration", 0) < 300:
             continue
+        if allowed_q is not None and info.get("queueId") not in allowed_q:
+            continue
+        if matched_count >= args.limit:
+            break
+        matched_count += 1
         tl   = json.loads(f_tl.read_text(encoding="utf-8-sig"))["info"]
         participants = info["participants"]
 
@@ -178,8 +189,7 @@ def main():
         ])
 
     final_text = "\n".join(report)
-    save_path  = OUT_DIR / f"teamfight_{datetime.now().strftime('%Y%m%d_%H%M')}.md"
-    save_path.write_text(final_text, encoding="utf-8")
+    save_path  = save_report(BASE_DIR, "teamfight.md", final_text)
     copy_to_clipboard(final_text)
     print(f">>> Teamfight report saved to: {save_path}")
 

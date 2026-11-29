@@ -1,3 +1,4 @@
+import argparse
 import json
 import sys
 import time
@@ -6,7 +7,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 from item_dict import ALL_ITEMS
-from api_key_manager import api_get_json
+from api_key_manager import api_get
+from report_storage import save_report_json
 
 try:
     import config_local as cfg
@@ -95,9 +97,15 @@ def get_cached_match(match_id: str) -> tuple[dict | None, dict | None]:
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Riot Match-V5 Timeline Recap Generator")
+    parser.add_argument("--queue", default="SOLO", choices=["SOLO", "FLEX", "RANKED", "ALL"], help="Queue filter (default: SOLO)")
+    parser.add_argument("--count", type=int, default=getattr(cfg, "MATCH_COUNT", 3), help="Number of matches to fetch")
+    args = parser.parse_args()
+
     acc = api_get(f"{BASE_URL}/riot/account/v1/accounts/by-riot-id/{cfg.RIOT_GAME_NAME}/{cfg.RIOT_TAG_LINE}")
     puuid = acc["puuid"]
-    match_ids = api_get(f"{BASE_URL}/lol/match/v5/matches/by-puuid/{puuid}/ids?queue=420&start=0&count={cfg.MATCH_COUNT}")
+    q_param = {"SOLO": "queue=420&", "FLEX": "queue=440&", "RANKED": "type=ranked&", "ALL": ""}[args.queue]
+    match_ids = api_get(f"{BASE_URL}/lol/match/v5/matches/by-puuid/{puuid}/ids?{q_param}start=0&count={args.count}")
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     report = [f"# EUW Ranked Deep Timeline Report ({now_str})", ""]
@@ -226,8 +234,7 @@ def main():
         ])
 
     final_text = "\n".join(report)
-    save_path  = OUT_DIR / f"recap_{datetime.now().strftime('%Y%m%d_%H%M')}.md"
-    save_path.write_text(final_text, encoding="utf-8")
+    save_path  = save_report(BASE_DIR, "recap.md", final_text)
     copied = copy_to_clipboard(final_text)
 
     print(f"\n>>> Report archived to: {save_path}")

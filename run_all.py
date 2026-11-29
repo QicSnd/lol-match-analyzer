@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-OUT_DIR  = BASE_DIR / "reports"
+OUT_DIR  = BASE_DIR / "reports" / "latest"
 
 
 def run_step(cmd: list[str], step_name: str) -> bool:
@@ -29,6 +29,7 @@ def main():
     parser.add_argument("--limit", type=int, default=1, help="Number of recent matches for teamfight_analyzer (default: 1)")
     parser.add_argument("--role", default="ALL", choices=["ALL", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"], help="Role filter for aggregator & heatmap")
     parser.add_argument("--champion", default="ALL", help="Champion filter for aggregator & heatmap (e.g., Jax, Olaf)")
+    parser.add_argument("--queue", default="SOLO", choices=["SOLO", "FLEX", "RANKED", "ALL"], help="Queue filter: SOLO(420), FLEX(440), RANKED(420+440), ALL (default: SOLO)")
     parser.add_argument("--set-key", default="", help="Update RIOT_API_KEY in config.local.py before running")
     parser.add_argument("--skip-fetch", action="store_true", help="Skip online API fetch and run offline analysis on cached raw_json")
     args = parser.parse_args()
@@ -38,18 +39,18 @@ def main():
     py = sys.executable
 
     if not args.skip_fetch:
-        if not run_step([py, "recap.py"], "1/4 Fetching & Building Timeline Recap"):
+        if not run_step([py, "recap.py", "--queue", args.queue], "1/4 Fetching & Building Timeline Recap"):
             sys.exit(1)
     else:
         print("\n[STEP 1/4] Skipped online API fetch (--skip-fetch enabled).")
 
-    if not run_step([py, "teamfight_analyzer.py", "--limit", str(args.limit)], "2/4 Clustering Teamfights & Pre-Objective Deaths"):
+    if not run_step([py, "teamfight_analyzer.py", "--limit", str(args.limit), "--queue", args.queue], "2/4 Clustering Teamfights & Pre-Objective Deaths"):
         sys.exit(1)
 
-    if not run_step([py, "season_aggregator.py", "--role", args.role, "--champion", args.champion], "3/4 Aggregating Cross-Match Metrics"):
+    if not run_step([py, "season_aggregator.py", "--role", args.role, "--champion", args.champion, "--queue", args.queue], "3/4 Aggregating Cross-Match Metrics"):
         sys.exit(1)
 
-    if not run_step([py, "heatmap.py", "--role", args.role, "--champion", args.champion], "4/4 Generating Summoner's Rift Death Heatmap"):
+    if not run_step([py, "heatmap.py", "--role", args.role, "--champion", args.champion, "--queue", args.queue], "4/4 Generating Summoner's Rift Death Heatmap"):
         sys.exit(1)
 
     latest_recap = sorted(OUT_DIR.glob("recap_*.md"), key=lambda p: p.stat().st_mtime, reverse=True)

@@ -21,3 +21,5 @@ Bash
 python3 run_all.py --skip-fetch --limit 1 --role TOP
 4. Update an expired Riot Development API key directly from CLI:
    `python3 run_all.py --set-key RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`
+5. Filter by queue mode (`SOLO` [default, 420], `FLEX` [440], `RANKED` [420+440], or `ALL`):
+   `python3 run_all.py --skip-fetch --queue FLEX --role TOP`
