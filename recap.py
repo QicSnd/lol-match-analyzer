@@ -10,14 +10,13 @@ from item_dict import ALL_ITEMS
 try:
     import config_local as cfg
 except ImportError:
-    try:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("cfg", Path(__file__).parent / "config.local.py")
-        cfg = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cfg)
-    except Exception:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cfg", Path(__file__).parent / "config.local.py")
+    if spec is None or spec.loader is None:
         print("[Error] Missing config.local.py! Copy config.example.py to config.local.py and set your API key.")
         sys.exit(1)
+    cfg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cfg)
 
 BASE_DIR = Path(__file__).resolve().parent
 RAW_DIR  = BASE_DIR / "raw_json"
@@ -26,7 +25,7 @@ RAW_DIR.mkdir(parents=True, exist_ok=True)
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 BASE_URL = f"https://{cfg.REGION_ROUTING}.api.riotgames.com"
-HEADERS  = {"X-Riot-Token": cfg.RIOT_API_KEY}
+HEADERS  = {"X-Riot-Token": cfg.RIOT_API_KEY, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LoLMatchAnalyzer/1.0"}
 
 
 def api_get(url: str) -> dict:
@@ -71,8 +70,8 @@ def get_cached_match(match_id: str) -> tuple[dict, dict]:
 
     if info_file.exists() and tl_file.exists():
         print(f"  [Cache Hit] Loading {match_id} from local raw_json")
-        info_obj = json.loads(info_file.read_text(encoding="utf-8"))
-        tl_obj   = json.loads(tl_file.read_text(encoding="utf-8"))
+        info_obj = json.loads(info_file.read_text(encoding="utf-8-sig"))
+        tl_obj   = json.loads(tl_file.read_text(encoding="utf-8-sig"))
     else:
         print(f"  [API Fetch] Downloading {match_id} to raw_json...")
         info_obj = api_get(f"{BASE_URL}/lol/match/v5/matches/{match_id}")
@@ -132,25 +131,54 @@ def main():
             else:
                 table.append(f"| {minute}m | {my_cs} (Jng {my_f['jungleMinionsKilled']}) | - | {my_f['totalGold']} | - | Lv.{my_f['level']} |")
 
-        deaths, items = [], []
+        combat_log = []
+        item_stack = []  # (item_id, formatted_str)
+        k_cnt, d_cnt, a_cnt = 0, 0, 0
+
         for frame in frames:
             for ev in frame["events"]:
                 sec = ev["timestamp"] // 1000
                 ts  = f"{sec // 60:02d}:{sec % 60:02d}"
+                etype = ev["type"]
 
-                if ev["type"] == "CHAMPION_KILL" and ev.get("victimId") == me["participantId"]:
-                    killer = pid_champ.get(str(ev.get("killerId")), "Turret/Monster")
-                    assists = [pid_champ.get(str(a), "?") for a in ev.get("assistingParticipantIds", [])]
-                    assist_str = f" + Assist({', '.join(assists)})" if assists else " (Solo Death)"
+                if etype == "CHAMPION_KILL":
+                    victim_id = ev.get("victimId")
+                    killer_id = ev.get("killerId")
+                    assists_ids = ev.get("assistingParticipantIds", [])
                     pos = ev.get("position", {})
                     zone = get_map_zone(pos.get("x"), pos.get("y"))
-                    deaths.append(f"- **[{ts}]** at [{zone}] killed by **{killer}**{assist_str}")
 
-                if ev["type"] == "ITEM_PURCHASED" and ev.get("participantId") == me["participantId"]:
+                    if killer_id == me["participantId"]:
+                        k_cnt += 1
+                        victim_name = pid_champ.get(str(victim_id), "Unknown")
+                        solo_tag = " (Solo Kill)" if not assists_ids else ""
+                        combat_log.append(f"- **[{ts}] [KILL {k_cnt}/{d_cnt}/{a_cnt}]** at [{zone}] killed **{victim_name}**{solo_tag}")
+                    elif me["participantId"] in assists_ids:
+                        a_cnt += 1
+                        victim_name = pid_champ.get(str(victim_id), "Unknown")
+                        killer_name = pid_champ.get(str(killer_id), "Ally")
+                        combat_log.append(f"- **[{ts}] [ASSIST {k_cnt}/{d_cnt}/{a_cnt}]** at [{zone}] assisted **{killer_name}** on **{victim_name}**")
+                    elif victim_id == me["participantId"]:
+                        d_cnt += 1
+                        killer_name = pid_champ.get(str(killer_id), "Turret/Monster")
+                        assists = [pid_champ.get(str(a), "?") for a in assists_ids]
+                        assist_str = f" + Assist({', '.join(assists)})" if assists else " (Solo Death)"
+                        combat_log.append(f"- **[{ts}] [DEATH {k_cnt}/{d_cnt}/{a_cnt}]** at [{zone}] killed by **{killer_name}**{assist_str}")
+
+                elif etype == "ITEM_PURCHASED" and ev.get("participantId") == me["participantId"]:
                     iid = int(ev["itemId"])
                     if iid not in (2003, 2031):
-                        items.append(f"{ts}({ALL_ITEMS.get(iid, f'ItemID:{iid}')})")
+                        item_stack.append((iid, f"{ts}({ALL_ITEMS.get(iid, f'ItemID:{iid}')})"))
 
+                elif etype == "ITEM_UNDO" and ev.get("participantId") == me["participantId"]:
+                    undone_id = int(ev.get("beforeId", 0))
+                    if undone_id != 0:
+                        for idx in range(len(item_stack) - 1, -1, -1):
+                            if item_stack[idx][0] == undone_id:
+                                item_stack.pop(idx)
+                                break
+
+        items = [x[1] for x in item_stack]
         team_kills = sum(p["kills"] for p in participants if p["teamId"] == me["teamId"])
         team_dmg   = sum(p["totalDamageDealtToChampions"] for p in participants if p["teamId"] == me["teamId"])
         kp         = round(((me["kills"] + me["assists"]) / team_kills) * 100, 1) if team_kills else 0.0
@@ -174,11 +202,11 @@ def main():
             "**1. 5-Minute Progression Table**",
             *table,
             "",
-            "**2. Item Purchase Timeline**",
+            "**2. Item Purchase Timeline (Undo-Filtered)**",
             "- " + (" -> ".join(items) if items else "None"),
             "",
-            "**3. Death Log (Time / Zone / Killer)**",
-            *(deaths if deaths else ["- 0 Deaths"]),
+            "**3. Personal Combat Timeline (Kills / Assists / Deaths)**",
+            *(combat_log if combat_log else ["- 0 Kills/Deaths/Assists"]),
             "",
             "---",
             "",
