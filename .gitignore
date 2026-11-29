@@ -1,9 +1,14 @@
-# Secret API keys
+# Secret API keys & Python cache
+config.local.py
 config.local.ps1
+__pycache__/
+*.pyc
+.venv/
 
-# Local ELT Data Lake & generated reports
+# Local ELT Data Lake, generated reports & legacy scripts
 raw_json/
 reports/
+legacy_ps1/
 *.json
 *.md
 !README.md
