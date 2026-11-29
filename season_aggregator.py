@@ -32,8 +32,10 @@ def copy_to_clipboard(text: str) -> bool:
 def main():
     parser = argparse.ArgumentParser(description="Cross-match Season Aggregator & Win-Correlation Analyzer")
     parser.add_argument("--role", default="ALL", choices=["ALL", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"], help="Filter by teamPosition")
+    parser.add_argument("--champion", default="ALL", help="Filter by champion name (e.g., Jax, Olaf, Gwen)")
     args = parser.parse_args()
-    role_filter = args.role.upper()
+    role_filter  = args.role.upper()
+    champ_filter = args.champion.strip().lower()
 
     info_files = sorted(RAW_DIR.glob("*_info.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     records = []
@@ -54,6 +56,10 @@ def main():
 
         pos = (me.get("teamPosition") or "UNKNOWN").upper()
         if role_filter != "ALL" and pos != role_filter:
+            continue
+
+        champ_name = me["championName"]
+        if champ_filter != "all" and champ_name.lower() != champ_filter:
             continue
 
         opp = next((p for p in participants if p["teamId"] != me["teamId"] and p.get("teamPosition") == me.get("teamPosition")), None)
@@ -96,15 +102,16 @@ def main():
         cs_min = round(tot_cs / (info["gameDuration"] / 60), 1)
 
         records.append({
-            "match_id": match_id, "champion": me["championName"], "role": pos, "win": bool(me["win"]),
+            "match_id": match_id, "champion": champ_name, "role": pos, "win": bool(me["win"]),
             "kills": me["kills"], "deaths": me["deaths"], "assists": me["assists"], "kp": kp, "cs_min": cs_min,
             "cs_diff_10": cs_diff_10, "gold_diff_10": g_diff_10, "cs_diff_15": cs_diff_15, "gold_diff_15": g_diff_15,
             "first_item_sec": first_item_sec, "danger_deaths": danger_deaths, "pre_obj_deaths": pre_obj_deaths,
             "control_wards": me["visionWardsBoughtInGame"],
         })
 
+    champ_label = records[0]["champion"] if (champ_filter != "all" and records) else args.champion
     if not records:
-        print(f"No cached matches matched Role filter: {role_filter}")
+        print(f"No cached matches matched Role={role_filter}, Champion={champ_label}")
         return
 
     total = len(records)
@@ -113,8 +120,8 @@ def main():
     wr = round((wins / total) * 100, 1)
 
     report = [
-        f"# EUW Season Aggregator Report [Role: {role_filter}] ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
-        f"- **Role Filter**: **{role_filter}** | **Matches Analyzed**: **{total}** ({wins}W / {losses}L | Win Rate: **{wr}%**)",
+        f"# EUW Season Aggregator Report [Role: {role_filter} | Champion: {champ_label}] ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
+        f"- **Filters**: Role = **{role_filter}**, Champion = **{champ_label}** | **Matches Analyzed**: **{total}** ({wins}W / {losses}L | Win Rate: **{wr}%**)",
         "",
         "## 1. Champion Pool Performance & Laning Summary",
         "| Champion | Role | Games | Win Rate | Avg KDA | Avg KP% | Avg CS/m | 10m Gold Diff | 15m CS Diff | Avg 1st Item |",
@@ -198,10 +205,11 @@ def main():
         report.append(f"| {r['match_id']} | {r['role']} | **{res_str}** | {r['champion']} | {r['kills']}/{r['deaths']}/{r['assists']} | {g15_str} | {fmt_min_sec(r['first_item_sec'])} | {r['pre_obj_deaths']} |")
 
     final_text = "\n".join(report)
-    save_path  = OUT_DIR / f"season_summary_{role_filter}_{datetime.now().strftime('%Y%m%d_%H%M')}.md"
+    safe_champ = champ_label.replace(" ", "")
+    save_path  = OUT_DIR / f"season_summary_{role_filter}_{safe_champ}_{datetime.now().strftime('%Y%m%d_%H%M')}.md"
     save_path.write_text(final_text, encoding="utf-8")
     copy_to_clipboard(final_text)
-    print(f">>> Filtered ({role_filter}) report saved to: {save_path}")
+    print(f">>> Filtered (Role={role_filter}, Champion={champ_label}) report saved to: {save_path}")
 
 
 if __name__ == "__main__":
