@@ -1,6 +1,8 @@
 import argparse
 import json
 import math
+from heatmap_layers import collect_extra_layers
+from heatmap_svg_layers import render_extra_layers
 from report_storage import save_report
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +36,7 @@ def main():
 
     info_files = sorted(RAW_DIR.glob("*_info.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     deaths = []
+    extra = {"ka": [], "wards": [], "gold": [], "trails": []}
     match_count = 0
 
     for f_info in info_files:
@@ -62,6 +65,7 @@ def main():
 
         match_count += 1
         pid_champ = {str(p["participantId"]): p["championName"] for p in participants}
+        collect_extra_layers(tl, me, pid_champ, match_id, extra)
 
         for frame in tl["frames"]:
             for ev in frame["events"]:
@@ -108,7 +112,7 @@ def main():
                 max_d = val
 
     svg = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE + 75}" viewBox="0 0 {SIZE} {SIZE + 75}" style="background:#0d1117;font-family:Segoe UI,Arial,sans-serif;">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE + 105}" viewBox="0 0 {SIZE} {SIZE + 105}" style="background:#0d1117;font-family:Segoe UI,Arial,sans-serif;">',
         f'<text x="{PAD}" y="30" fill="#f0f6fc" font-size="18" font-weight="bold">Summoner\'s Rift Death Heatmap ({len(deaths)} Deaths across {match_count} Matches)</text>',
         f'<text x="{PAD}" y="48" fill="#8b949e" font-size="12">Filter: Role={role_filter} | Champion={args.champion} | Generated: {datetime.now().strftime("%Y-%m-%d %H:%M")}</text>',
         f'<rect x="{PAD}" y="{PAD + 15}" width="{PLOT}" height="{PLOT}" fill="#121a24" stroke="#30363d" stroke-width="2" rx="6"/>',
@@ -177,6 +181,8 @@ def main():
             f'<circle cx="{sx}" cy="{sy}" r="5.5" fill="{dot_c}" stroke="#0d1117" stroke-width="1.5" opacity="0.95">'
             f'<title>[{d["ts"]}] {d["champ"]} killed by {d["killer"]} ({d["match_id"]}) @ ({d["x"]},{d["y"]})</title></circle>'
         )
+
+    render_extra_layers(svg, extra, pt, SIZE, PAD)
 
     # Legend Footer
     ly = SIZE + 45
